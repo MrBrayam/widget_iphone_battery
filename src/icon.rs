@@ -2,7 +2,7 @@ use tray_icon::Icon;
 
 use crate::iphone::BatteryState;
 
-const SIZE: usize = 32;
+const SIZE: usize = 64;
 
 #[derive(Clone, Copy)]
 struct Rgba(u8, u8, u8, u8);
@@ -38,43 +38,60 @@ impl Canvas {
     }
 
     fn draw_rounded_badge(&mut self, bg: Rgba, border: Rgba) {
-        // Rounded rect covering [1..=30] x [1..=30] with crisp 4px corner cut
-        for y in 1..=30i32 {
-            for x in 1..=30i32 {
-                let dx = if x < 5 {
-                    5 - x
-                } else if x > 26 {
-                    x - 26
+        // Full-bleed 64x64 rounded badge (0..=63) with crisp 2px border
+        let min = 0i32;
+        let max = (SIZE as i32) - 1;
+        let r = 9i32;
+        let r_inner = r - 2;
+
+        for y in min..=max {
+            for x in min..=max {
+                let dx = if x < min + r {
+                    (min + r) - x
+                } else if x > max - r {
+                    x - (max - r)
                 } else {
                     0
                 };
-                let dy = if y < 5 {
-                    5 - y
-                } else if y > 26 {
-                    y - 26
+                let dy = if y < min + r {
+                    (min + r) - y
+                } else if y > max - r {
+                    y - (max - r)
                 } else {
                     0
                 };
                 let dist_sq = dx * dx + dy * dy;
-                if dist_sq > 20 {
+                if dist_sq > r * r {
                     continue;
                 }
-                let is_border =
-                    x == 1 || x == 30 || y == 1 || y == 30 || dist_sq >= 13;
+                let is_border = x < min + 2
+                    || x > max - 2
+                    || y < min + 2
+                    || y > max - 2
+                    || dist_sq >= r_inner * r_inner;
                 self.set_px(x, y, if is_border { border } else { bg });
             }
         }
     }
 
-    fn draw_glyph_5x7(&mut self, glyph: &[u8; 7], x0: i32, y0: i32, scale: i32, color: Rgba) {
+    fn draw_glyph(
+        &mut self,
+        glyph: &[u8; 7],
+        cols: usize,
+        x0: i32,
+        y0: i32,
+        sx: i32,
+        sy: i32,
+        color: Rgba,
+    ) {
         for (row, &bits) in glyph.iter().enumerate() {
-            for col in 0..5 {
-                if (bits & (1 << (4 - col))) != 0 {
+            for col in 0..cols {
+                if (bits & (1 << (cols - 1 - col))) != 0 {
                     self.fill_rect(
-                        x0 + (col as i32) * scale,
-                        y0 + (row as i32) * scale,
-                        scale,
-                        scale,
+                        x0 + (col as i32) * sx,
+                        y0 + (row as i32) * sy,
+                        sx,
+                        sy,
                         color,
                     );
                 }
@@ -82,25 +99,71 @@ impl Canvas {
         }
     }
 
-    fn draw_glyph_compact(&mut self, glyph: &[u8; 7], width: usize, x0: i32, y0: i32, color: Rgba) {
-        for (row, &bits) in glyph.iter().enumerate() {
-            for col in 0..width {
-                if (bits & (1 << (width - 1 - col))) != 0 {
-                    self.fill_rect(
-                        x0 + (col as i32) * 2,
-                        y0 + (row as i32) * 2,
-                        2,
-                        2,
-                        color,
-                    );
+    /// Downscales the full 64x64 master canvas into a centered percentage box
+    /// (e.g. 60%, 70%, 80%, 90%) using premultiplied-alpha area averaging.
+    fn scaled_centered(self, scale_pct: u8) -> Self {
+        let pct = scale_pct.clamp(50, 100);
+        if pct >= 100 {
+            return self;
+        }
+
+        let target = ((SIZE as f32) * (pct as f32) / 100.0).round() as usize;
+        let offset = (SIZE - target) / 2;
+        let mut out = Canvas::new();
+
+        for dy in 0..target {
+            let src_y0 = (dy as f32) * (SIZE as f32) / (target as f32);
+            let src_y1 = ((dy + 1) as f32) * (SIZE as f32) / (target as f32);
+            let iy0 = src_y0.floor() as usize;
+            let iy1 = (src_y1.ceil() as usize).min(SIZE);
+
+            for dx in 0..target {
+                let src_x0 = (dx as f32) * (SIZE as f32) / (target as f32);
+                let src_x1 = ((dx + 1) as f32) * (SIZE as f32) / (target as f32);
+                let ix0 = src_x0.floor() as usize;
+                let ix1 = (src_x1.ceil() as usize).min(SIZE);
+
+                let mut r_acc = 0.0f32;
+                let mut g_acc = 0.0f32;
+                let mut b_acc = 0.0f32;
+                let mut a_acc = 0.0f32;
+                let mut w_acc = 0.0f32;
+
+                for sy in iy0..iy1 {
+                    let wy = (src_y1.min((sy + 1) as f32) - src_y0.max(sy as f32)).max(0.0);
+                    for sx in ix0..ix1 {
+                        let wx = (src_x1.min((sx + 1) as f32) - src_x0.max(sx as f32)).max(0.0);
+                        let w = wx * wy;
+                        if w <= 0.0 {
+                            continue;
+                        }
+                        let idx = (sy * SIZE + sx) * 4;
+                        let a = (self.pixels[idx + 3] as f32) / 255.0;
+                        r_acc += (self.pixels[idx] as f32) * a * w;
+                        g_acc += (self.pixels[idx + 1] as f32) * a * w;
+                        b_acc += (self.pixels[idx + 2] as f32) * a * w;
+                        a_acc += a * w;
+                        w_acc += w;
+                    }
+                }
+
+                if w_acc > 0.0 && a_acc > 0.001 {
+                    let out_a = (a_acc / w_acc).clamp(0.0, 1.0);
+                    let r = (r_acc / a_acc).round().clamp(0.0, 255.0) as u8;
+                    let g = (g_acc / a_acc).round().clamp(0.0, 255.0) as u8;
+                    let b = (b_acc / a_acc).round().clamp(0.0, 255.0) as u8;
+                    let a = (out_a * 255.0).round().clamp(0.0, 255.0) as u8;
+                    out.set_px((offset + dx) as i32, (offset + dy) as i32, Rgba(r, g, b, a));
                 }
             }
         }
+
+        out
     }
 
     fn into_icon(self) -> Icon {
         Icon::from_rgba(self.pixels, SIZE as u32, SIZE as u32)
-            .expect("32x32 RGBA icon buffer is always valid")
+            .expect("64x64 RGBA icon buffer is always valid")
     }
 }
 
@@ -127,13 +190,9 @@ const DIGITS_5X7: [[u8; 7]; 10] = [
     [0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00001, 0b01110],
 ];
 
-// Compact glyphs for "100": '1' is 3x7, '0' is 4x7 (scaled 2x => 6 + 2 + 8 + 2 + 8 = 26px)
-const COMPACT_ONE_3X7: [u8; 7] = [
-    0b010, 0b110, 0b010, 0b010, 0b010, 0b010, 0b111,
-];
-const COMPACT_ZERO_4X7: [u8; 7] = [
-    0b0110, 0b1001, 0b1001, 0b1001, 0b1001, 0b1001, 0b0110,
-];
+// Compact glyphs for "100": '1' (3x7) + '0' (4x7) + '0' (4x7)
+const COMPACT_ONE_3X7: [u8; 7] = [0b010, 0b110, 0b010, 0b010, 0b010, 0b010, 0b111];
+const COMPACT_ZERO_4X7: [u8; 7] = [0b0110, 0b1001, 0b1001, 0b1001, 0b1001, 0b1001, 0b0110];
 
 const QUESTION_5X7: [u8; 7] = [
     0b01110, 0b10001, 0b00001, 0b00110, 0b00100, 0b00000, 0b00100,
@@ -143,9 +202,9 @@ const EXCLAMATION_5X7: [u8; 7] = [
     0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00000, 0b00100,
 ];
 
-pub fn render_state_icon(state: &BatteryState) -> Icon {
+pub fn render_state_icon(state: &BatteryState, scale_pct: u8) -> Icon {
     let mut canvas = Canvas::new();
-    let bg = Rgba(22, 24, 31, 248);
+    let bg = Rgba(20, 22, 29, 250);
 
     match state {
         BatteryState::Connected(info) => {
@@ -181,57 +240,60 @@ pub fn render_state_icon(state: &BatteryState) -> Icon {
 
             canvas.draw_rounded_badge(bg, accent);
 
-            // Subtle top charging indicator strip when actively charging
+            // Subtle top charging strip when actively charging
             if info.is_charging && !is_full {
-                canvas.fill_rect(10, 3, 12, 2, Rgba(74, 222, 128, 255));
+                canvas.fill_rect(20, 4, 24, 3, Rgba(74, 222, 128, 255));
             }
 
-            // Draw percentage digits cleanly centered above the battery bar
+            // Large, high-legibility digits (~42px tall on 64x64 canvas)
             if pct >= 100 {
-                canvas.draw_glyph_compact(&COMPACT_ONE_3X7, 3, 3, 6, text_color);
-                canvas.draw_glyph_compact(&COMPACT_ZERO_4X7, 4, 11, 6, text_color);
-                canvas.draw_glyph_compact(&COMPACT_ZERO_4X7, 4, 21, 6, text_color);
+                // '1' (15px) + 3px + '0' (16px) + 3px + '0' (16px) = 53px => x = 5..58
+                canvas.draw_glyph(&COMPACT_ONE_3X7, 3, 5, 9, 5, 6, text_color);
+                canvas.draw_glyph(&COMPACT_ZERO_4X7, 4, 23, 9, 4, 6, text_color);
+                canvas.draw_glyph(&COMPACT_ZERO_4X7, 4, 42, 9, 4, 6, text_color);
             } else if pct >= 10 {
+                // Two 25x42 digits with 4px gap => 54px wide, centered at x = 5..59
                 let tens = (pct / 10) as usize;
                 let ones = (pct % 10) as usize;
-                canvas.draw_glyph_5x7(&DIGITS_5X7[tens], 5, 6, 2, text_color);
-                canvas.draw_glyph_5x7(&DIGITS_5X7[ones], 17, 6, 2, text_color);
+                canvas.draw_glyph(&DIGITS_5X7[tens], 5, 5, 9, 5, 6, text_color);
+                canvas.draw_glyph(&DIGITS_5X7[ones], 5, 34, 9, 5, 6, text_color);
             } else {
-                canvas.draw_glyph_5x7(&DIGITS_5X7[pct as usize], 11, 6, 2, text_color);
+                // Single 30x42 digit centered at x = 17..47
+                canvas.draw_glyph(&DIGITS_5X7[pct as usize], 5, 17, 9, 6, 6, text_color);
             }
 
-            // Bottom battery bar track (24x4)
+            // Bottom battery bar track (54x6)
             let track = Rgba(46, 51, 66, 255);
-            canvas.fill_rect(4, 23, 24, 4, track);
+            canvas.fill_rect(5, 54, 54, 6, track);
 
             let fill_w = if pct == 0 {
                 0
             } else {
-                (((pct as i32) * 24 + 50) / 100).clamp(2, 24)
+                (((pct as i32) * 54 + 50) / 100).clamp(4, 54)
             };
             if fill_w > 0 {
-                canvas.fill_rect(4, 23, fill_w, 4, accent);
+                canvas.fill_rect(5, 54, fill_w, 6, accent);
             }
         }
         BatteryState::NeedsTrust => {
             let violet = Rgba(168, 85, 247, 255);
             canvas.draw_rounded_badge(bg, violet);
-            canvas.draw_glyph_5x7(&QUESTION_5X7, 11, 9, 2, Rgba(216, 180, 254, 255));
+            canvas.draw_glyph(&QUESTION_5X7, 5, 17, 11, 6, 6, Rgba(216, 180, 254, 255));
         }
         BatteryState::Disconnected => {
             let border = Rgba(92, 99, 118, 255);
             let fg = Rgba(165, 173, 192, 255);
             canvas.draw_rounded_badge(bg, border);
-            // Two crisp dashes "--"
-            canvas.fill_rect(6, 15, 8, 3, fg);
-            canvas.fill_rect(18, 15, 8, 3, fg);
+            // Two bold dashes "--"
+            canvas.fill_rect(10, 29, 19, 6, fg);
+            canvas.fill_rect(35, 29, 19, 6, fg);
         }
         BatteryState::ServiceUnavailable => {
             let red = Rgba(239, 68, 68, 255);
             canvas.draw_rounded_badge(bg, red);
-            canvas.draw_glyph_5x7(&EXCLAMATION_5X7, 11, 9, 2, red);
+            canvas.draw_glyph(&EXCLAMATION_5X7, 5, 17, 11, 6, 6, red);
         }
     }
 
-    canvas.into_icon()
+    canvas.scaled_centered(scale_pct).into_icon()
 }

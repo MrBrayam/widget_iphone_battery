@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod autostart;
+mod config;
 mod icon;
 mod iphone;
 
@@ -8,11 +9,12 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use tray_icon::TrayIconBuilder;
-use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, GetMessageW, KillTimer, MSG, PostQuitMessage, SetTimer, TranslateMessage,
 };
 
+use crate::config::{SCALE_OPTIONS, load_scale_pct, save_scale_pct};
 use crate::icon::render_state_icon;
 use crate::iphone::{BatteryState, poll_iphone_battery};
 
@@ -33,11 +35,29 @@ fn main() {
     }
 
     let initial_state = BatteryState::Disconnected;
+    let mut scale_pct = load_scale_pct();
 
     // Context menu for the tray icon
     let menu = Menu::new();
     let status_item = MenuItem::new(initial_state.menu_status(), false, None);
     let refresh_item = MenuItem::new("Actualizar ahora", true, None);
+
+    // Submenu: Tamaño del ícono (100%, 90%, 80%, 70%, 60%)
+    let size_submenu = Submenu::new("Tamaño del ícono", true);
+    let scale_items: Vec<(u8, CheckMenuItem)> = SCALE_OPTIONS
+        .into_iter()
+        .map(|pct| {
+            let label = if pct == 100 {
+                "100% (Máximo)".to_string()
+            } else {
+                format!("{pct}%")
+            };
+            let item = CheckMenuItem::new(label, true, pct == scale_pct, None);
+            size_submenu.append(&item).expect("submenu append scale");
+            (pct, item)
+        })
+        .collect();
+
     let autostart_item = CheckMenuItem::new(
         "Iniciar con Windows",
         true,
@@ -50,13 +70,14 @@ fn main() {
     menu.append(&PredefinedMenuItem::separator())
         .expect("menu append sep 1");
     menu.append(&refresh_item).expect("menu append refresh");
+    menu.append(&size_submenu).expect("menu append size");
     menu.append(&autostart_item).expect("menu append autostart");
     menu.append(&PredefinedMenuItem::separator())
         .expect("menu append sep 2");
     menu.append(&quit_item).expect("menu append quit");
 
     let tray = TrayIconBuilder::new()
-        .with_icon(render_state_icon(&initial_state))
+        .with_icon(render_state_icon(&initial_state, scale_pct))
         .with_tooltip(initial_state.tooltip())
         .with_menu(Box::new(menu))
         .build()
@@ -114,7 +135,7 @@ fn main() {
             }
             if let Some(new_state) = latest {
                 if new_state != last_state {
-                    let _ = tray.set_icon(Some(render_state_icon(&new_state)));
+                    let _ = tray.set_icon(Some(render_state_icon(&new_state, scale_pct)));
                     let _ = tray.set_tooltip(Some(new_state.tooltip()));
                     status_item.set_text(new_state.menu_status());
                     last_state = new_state;
@@ -132,6 +153,17 @@ fn main() {
                     }
                 } else if event.id == quit_id {
                     PostQuitMessage(0);
+                } else if let Some((chosen_pct, _)) = scale_items
+                    .iter()
+                    .find(|(_, item)| *item.id() == event.id)
+                {
+                    let new_scale = *chosen_pct;
+                    scale_pct = new_scale;
+                    for (pct, item) in &scale_items {
+                        item.set_checked(*pct == new_scale);
+                    }
+                    save_scale_pct(new_scale);
+                    let _ = tray.set_icon(Some(render_state_icon(&last_state, scale_pct)));
                 }
             }
         }

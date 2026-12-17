@@ -5,7 +5,7 @@ Mini ícono nativo para la bandeja del sistema de Windows (al lado del reloj) qu
 ## Características
 
 - **100% Rust nativo** (`idevice` + `tray-icon` + Win32) — sin consola negra en modo `release`, consumo mínimo de RAM y CPU.
-- **Ícono dinámico de alta legibilidad (`32×32`)** con porcentaje grande, barra de carga inferior y escala de colores por nivel:
+- **Ícono dinámico de alta legibilidad (`64×64`)** con números grandes, barra de carga inferior y escala de colores por nivel:
   - **Cian brillante:** carga completa (95%–100%).
   - **Verde brillante:** batería óptima (80%–94%).
   - **Verde lima:** batería buena (50%–79%).
@@ -18,6 +18,7 @@ Mini ícono nativo para la bandeja del sistema de Windows (al lado del reloj) qu
 - **Menú contextual (clic derecho)**:
   - Muestra nombre del iPhone, porcentaje y estado.
   - **Actualizar ahora** (consulta inmediata sin esperar los 5 segundos).
+  - **Tamaño del ícono** (`100% Máximo`, `90%`, `80%`, `70%`, `60%`) — se guarda automáticamente en Windows.
   - **Iniciar con Windows** (activa/desactiva el inicio automático en el registro).
   - **Salir**.
 
