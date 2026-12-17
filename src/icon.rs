@@ -150,25 +150,41 @@ pub fn render_state_icon(state: &BatteryState) -> Icon {
     match state {
         BatteryState::Connected(info) => {
             let pct = info.percentage.min(100);
-            let accent = if info.is_charging || (info.fully_charged && info.external_connected) {
-                Rgba(48, 209, 88, 255) // iOS charging green
-            } else if pct <= 15 {
-                Rgba(239, 68, 68, 255) // critical red
-            } else if pct <= 30 {
-                Rgba(245, 158, 11, 255) // low amber
+            let is_full = pct >= 95 || (info.fully_charged && info.external_connected);
+
+            // 6-level color scale for immediate visual reading:
+            // 95-100%: Cyan (Full)
+            // 80-94%:  Bright Green (Optimal)
+            // 50-79%:  Lime Green (Good)
+            // 31-49%:  Yellow (Medium)
+            // 16-30%:  Orange (Low)
+            // 0-15%:   Red (Critical)
+            let (accent, bright_text) = if is_full {
+                (Rgba(34, 211, 238, 255), Rgba(103, 232, 249, 255))
+            } else if pct >= 80 {
+                (Rgba(34, 197, 94, 255), Rgba(74, 222, 128, 255))
+            } else if pct >= 50 {
+                (Rgba(132, 204, 22, 255), Rgba(190, 242, 100, 255))
+            } else if pct >= 31 {
+                (Rgba(234, 179, 8, 255), Rgba(253, 224, 71, 255))
+            } else if pct >= 16 {
+                (Rgba(249, 115, 22, 255), Rgba(253, 186, 116, 255))
             } else {
-                Rgba(48, 209, 88, 255) // healthy green
+                (Rgba(239, 68, 68, 255), Rgba(252, 165, 165, 255))
             };
 
-            let text_color = if info.is_charging {
-                Rgba(74, 222, 128, 255) // glowing mint green while charging
-            } else if pct <= 15 {
-                Rgba(252, 165, 165, 255)
+            let text_color = if info.is_charging || is_full || pct <= 15 {
+                bright_text
             } else {
                 Rgba(255, 255, 255, 255)
             };
 
             canvas.draw_rounded_badge(bg, accent);
+
+            // Subtle top charging indicator strip when actively charging
+            if info.is_charging && !is_full {
+                canvas.fill_rect(10, 3, 12, 2, Rgba(74, 222, 128, 255));
+            }
 
             // Draw percentage digits cleanly centered above the battery bar
             if pct >= 100 {
@@ -198,9 +214,9 @@ pub fn render_state_icon(state: &BatteryState) -> Icon {
             }
         }
         BatteryState::NeedsTrust => {
-            let amber = Rgba(245, 158, 11, 255);
-            canvas.draw_rounded_badge(bg, amber);
-            canvas.draw_glyph_5x7(&QUESTION_5X7, 11, 9, 2, amber);
+            let violet = Rgba(168, 85, 247, 255);
+            canvas.draw_rounded_badge(bg, violet);
+            canvas.draw_glyph_5x7(&QUESTION_5X7, 11, 9, 2, Rgba(216, 180, 254, 255));
         }
         BatteryState::Disconnected => {
             let border = Rgba(92, 99, 118, 255);

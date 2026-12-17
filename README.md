@@ -5,12 +5,16 @@ Mini ícono nativo para la bandeja del sistema de Windows (al lado del reloj) qu
 ## Características
 
 - **100% Rust nativo** (`idevice` + `tray-icon` + Win32) — sin consola negra en modo `release`, consumo mínimo de RAM y CPU.
-- **Ícono dinámico de alta legibilidad (`32×32`)** con porcentaje grande y barra de carga inferior:
-  - **Verde brillante**: cargando.
-  - **Blanco + barra verde**: conectado (> 30%).
-  - **Ámbar**: batería baja (16%–30%) o esperando confianza (`?`).
-  - **Rojo**: batería crítica (≤ 15%) o servicio Apple no disponible (`!`).
-  - **Gris (`--`)**: iPhone desconectado.
+- **Ícono dinámico de alta legibilidad (`32×32`)** con porcentaje grande, barra de carga inferior y escala de colores por nivel:
+  - **Cian brillante:** carga completa (95%–100%).
+  - **Verde brillante:** batería óptima (80%–94%).
+  - **Verde lima:** batería buena (50%–79%).
+  - **Amarillo:** batería media (31%–49%).
+  - **Naranja:** batería baja (16%–30%).
+  - **Rojo:** batería crítica (0%–15%) o servicio Apple no disponible (`!`).
+  - **Violeta (`?`):** esperando confianza en el iPhone.
+  - **Gris (`--`):** iPhone desconectado.
+  - *Indicador superior verde sutil:* aparece cuando el iPhone está cargando activamente.
 - **Menú contextual (clic derecho)**:
   - Muestra nombre del iPhone, porcentaje y estado.
   - **Actualizar ahora** (consulta inmediata sin esperar los 5 segundos).
