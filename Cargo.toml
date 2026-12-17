@@ -1,0 +1,21 @@
+[package]
+name = "iphone-battery-tray"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+idevice = { version = "=0.1.68", default-features = false, features = ["usbmuxd", "rustcrypto"] }
+plist = "1.8"
+tokio = { version = "1", features = ["rt", "time", "macros", "sync"] }
+tray-icon = { version = "0.28.0", default-features = false }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_System_Registry",
+] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true

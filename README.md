@@ -1,0 +1,38 @@
+# iPhone Battery Tray (Rust)
+
+Mini ícono nativo para la bandeja del sistema de Windows (al lado del reloj) que muestra en tiempo real el porcentaje de batería de tu iPhone conectado por cable USB.
+
+## Características
+
+- **100% Rust nativo** (`idevice` + `tray-icon` + Win32) — sin consola negra en modo `release`, consumo mínimo de RAM y CPU.
+- **Ícono dinámico de alta legibilidad (`32×32`)** con porcentaje grande y barra de carga inferior:
+  - **Verde brillante**: cargando.
+  - **Blanco + barra verde**: conectado (> 30%).
+  - **Ámbar**: batería baja (16%–30%) o esperando confianza (`?`).
+  - **Rojo**: batería crítica (≤ 15%) o servicio Apple no disponible (`!`).
+  - **Gris (`--`)**: iPhone desconectado.
+- **Menú contextual (clic derecho)**:
+  - Muestra nombre del iPhone, porcentaje y estado.
+  - **Actualizar ahora** (consulta inmediata sin esperar los 5 segundos).
+  - **Iniciar con Windows** (activa/desactiva el inicio automático en el registro).
+  - **Salir**.
+
+## Requisitos en Windows
+
+1. Tener instalada la app oficial **Dispositivos Apple (Apple Devices)** desde Microsoft Store (o iTunes).
+2. Conectar tu iPhone por cable USB, desbloquearlo y tocar **"Confiar en esta computadora"** la primera vez.
+
+## Compilar y ejecutar
+
+```powershell
+# Compilar ejecutable optimizado (sin ventana de consola)
+cargo build --release
+
+# Ejecutar la app en la bandeja del sistema
+.\target\release\iphone-battery-tray.exe
+
+# Probar una lectura rápida en consola (modo diagnóstico)
+cargo run -- --once
+```
+
+> **Tip de Windows 11:** Si el ícono aparece dentro de la flechita `^` junto al reloj, arrástralo hacia afuera a la barra de tareas (o actívalo en *Configuración → Personalización → Barra de tareas → Otros iconos de la bandeja del sistema*) para verlo siempre al lado del reloj.
