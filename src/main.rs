@@ -5,6 +5,7 @@ mod config;
 mod dialog;
 mod icon;
 mod iphone;
+mod mdns;
 
 use std::sync::mpsc;
 use std::time::Duration;
@@ -16,18 +17,21 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::config::{
-    REFRESH_PRESETS, SCALE_OPTIONS, load_refresh_secs, load_scale_pct, save_refresh_secs,
-    save_scale_pct,
+    REFRESH_PRESETS, SCALE_OPTIONS, load_refresh_secs, load_scale_pct, load_wifi_enabled,
+    save_refresh_secs, save_scale_pct, save_wifi_enabled,
 };
-use crate::dialog::prompt_custom_refresh_secs;
+use crate::dialog::{prompt_custom_refresh_secs, show_info_message};
 use crate::icon::render_state_icon;
-use crate::iphone::{BatteryState, poll_iphone_battery};
+use crate::iphone::{
+    BatteryState, Transport, enable_wifi_sync_on_usb, poll_iphone_battery, test_wifi_only,
+};
 
 const UI_TIMER_MS: u32 = 200;
 
 enum WorkerCmd {
     RefreshNow,
     SetInterval(u64),
+    SetWifiEnabled(bool),
 }
 
 fn format_custom_refresh_label(active_secs: u64) -> String {
@@ -52,13 +56,38 @@ fn sync_refresh_menu(
 }
 
 fn main() {
-    // Optional CLI diagnostic mode: `iphone-battery-tray --once`
-    if std::env::args().any(|a| a == "--once") {
+    let args: Vec<String> = std::env::args().collect();
+
+    // Optional CLI diagnostic mode: `iphone-battery-tray --enable-wifi`
+    if args.iter().any(|a| a == "--enable-wifi") {
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .expect("failed to build tokio runtime");
-        let state = rt.block_on(poll_iphone_battery());
+        match rt.block_on(enable_wifi_sync_on_usb()) {
+            Ok(msg) => println!("OK: {msg}"),
+            Err(err) => eprintln!("ERROR: {err}"),
+        }
+        return;
+    }
+
+    // Optional CLI diagnostic mode: `iphone-battery-tray --test-wifi`
+    if args.iter().any(|a| a == "--test-wifi") {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("failed to build tokio runtime");
+        println!("{}", rt.block_on(test_wifi_only()));
+        return;
+    }
+
+    // Optional CLI diagnostic mode: `iphone-battery-tray --once`
+    if args.iter().any(|a| a == "--once") {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("failed to build tokio runtime");
+        let state = rt.block_on(poll_iphone_battery(load_wifi_enabled()));
         println!("{state:?}");
         println!("{}", state.tooltip());
         return;
@@ -67,6 +96,7 @@ fn main() {
     let initial_state = BatteryState::Disconnected;
     let mut scale_pct = load_scale_pct();
     let mut refresh_secs = load_refresh_secs();
+    let mut wifi_enabled = load_wifi_enabled();
 
     // Context menu for the tray icon
     let menu = Menu::new();
@@ -115,6 +145,15 @@ fn main() {
         .append(&custom_refresh_item)
         .expect("submenu append custom refresh");
 
+    // Wi-Fi controls
+    let wifi_toggle_item = CheckMenuItem::new(
+        "Conectar por Wi-Fi (sin cable)",
+        true,
+        wifi_enabled,
+        None,
+    );
+    let enable_wifi_item = MenuItem::new("Activar Wi-Fi en iPhone (usar cable)", true, None);
+
     let autostart_item = CheckMenuItem::new(
         "Iniciar con Windows",
         true,
@@ -130,9 +169,15 @@ fn main() {
     menu.append(&size_submenu).expect("menu append size");
     menu.append(&refresh_submenu)
         .expect("menu append refresh submenu");
-    menu.append(&autostart_item).expect("menu append autostart");
+    menu.append(&PredefinedMenuItem::separator())
+        .expect("menu append sep wifi");
+    menu.append(&wifi_toggle_item)
+        .expect("menu append wifi toggle");
+    menu.append(&enable_wifi_item)
+        .expect("menu append enable wifi");
     menu.append(&PredefinedMenuItem::separator())
         .expect("menu append sep 2");
+    menu.append(&autostart_item).expect("menu append autostart");
     menu.append(&quit_item).expect("menu append quit");
 
     let tray = TrayIconBuilder::new()
@@ -146,8 +191,9 @@ fn main() {
     let (dialog_tx, dialog_rx) = mpsc::channel::<u64>();
     let (worker_tx, mut worker_rx) = tokio::sync::mpsc::unbounded_channel::<WorkerCmd>();
 
-    // Background polling thread for iPhone USB battery status
+    // Background polling thread for iPhone USB + Wi-Fi battery status
     let initial_interval = refresh_secs;
+    let initial_wifi = wifi_enabled;
     std::thread::spawn(move || {
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -156,10 +202,35 @@ fn main() {
 
         rt.block_on(async move {
             let mut interval_secs = initial_interval;
+            let mut wifi_on = initial_wifi;
+            let mut last_was_wifi = false;
+            let mut wifi_misses: u8 = 0;
+
             loop {
-                let state = poll_iphone_battery().await;
-                if state_tx.send(state).is_err() {
-                    break;
+                let raw_state = poll_iphone_battery(wifi_on).await;
+
+                // Tolerate 1 transient Wi-Fi miss before flickering to Disconnected
+                let emitted = match &raw_state {
+                    BatteryState::Connected(info) => {
+                        last_was_wifi = info.transport == Transport::Wifi;
+                        wifi_misses = 0;
+                        Some(raw_state)
+                    }
+                    BatteryState::Disconnected if last_was_wifi && wifi_on && wifi_misses == 0 => {
+                        wifi_misses = 1;
+                        None
+                    }
+                    _ => {
+                        last_was_wifi = false;
+                        wifi_misses = 0;
+                        Some(raw_state)
+                    }
+                };
+
+                if let Some(st) = emitted {
+                    if state_tx.send(st).is_err() {
+                        break;
+                    }
                 }
 
                 let sleep = tokio::time::sleep(Duration::from_secs(interval_secs));
@@ -175,6 +246,14 @@ fn main() {
                                     interval_secs = new_secs;
                                     break;
                                 }
+                                Some(WorkerCmd::SetWifiEnabled(enabled)) => {
+                                    wifi_on = enabled;
+                                    wifi_misses = 0;
+                                    if !enabled {
+                                        last_was_wifi = false;
+                                    }
+                                    break;
+                                }
                                 None => return,
                             }
                         }
@@ -186,6 +265,8 @@ fn main() {
 
     let refresh_id = refresh_item.id().clone();
     let custom_refresh_id = custom_refresh_item.id().clone();
+    let wifi_toggle_id = wifi_toggle_item.id().clone();
+    let enable_wifi_id = enable_wifi_item.id().clone();
     let autostart_id = autostart_item.id().clone();
     let quit_id = quit_item.id().clone();
     let menu_events = MenuEvent::receiver();
@@ -227,6 +308,35 @@ fn main() {
             while let Ok(event) = menu_events.try_recv() {
                 if event.id == refresh_id {
                     let _ = worker_tx.send(WorkerCmd::RefreshNow);
+                } else if event.id == wifi_toggle_id {
+                    wifi_enabled = wifi_toggle_item.is_checked();
+                    save_wifi_enabled(wifi_enabled);
+                    let _ = worker_tx.send(WorkerCmd::SetWifiEnabled(wifi_enabled));
+                } else if event.id == enable_wifi_id {
+                    let tx = worker_tx.clone();
+                    std::thread::spawn(move || {
+                        let rt = tokio::runtime::Builder::new_current_thread()
+                            .enable_all()
+                            .build();
+                        match rt {
+                            Ok(rt) => match rt.block_on(enable_wifi_sync_on_usb()) {
+                                Ok(msg) => {
+                                    let _ = tx.send(WorkerCmd::RefreshNow);
+                                    show_info_message("Wi-Fi activado", &msg, false);
+                                }
+                                Err(err) => {
+                                    show_info_message("No se pudo activar Wi-Fi", &err, true);
+                                }
+                            },
+                            Err(e) => {
+                                show_info_message(
+                                    "Error",
+                                    &format!("No se pudo iniciar la tarea: {e}"),
+                                    true,
+                                );
+                            }
+                        }
+                    });
                 } else if event.id == autostart_id {
                     let desired = autostart_item.is_checked();
                     if autostart::set_enabled(desired).is_err() {

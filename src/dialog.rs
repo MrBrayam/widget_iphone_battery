@@ -9,14 +9,24 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CreateWindowExW, DefWindowProcW, DestroyWindow,
     DispatchMessageW, ES_AUTOHSCROLL, ES_NUMBER, GWLP_USERDATA, GetMessageW, GetSystemMetrics,
-    GetWindowLongPtrW, GetWindowTextW, IDCANCEL, IDOK, IsDialogMessageW, MB_ICONWARNING, MB_OK,
-    MSG, MessageBoxW, PostQuitMessage, RegisterClassExW, SM_CXSCREEN, SM_CYSCREEN, SW_SHOW,
-    SendMessageW, SetForegroundWindow, SetWindowLongPtrW, ShowWindow, TranslateMessage,
-    WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_SETFONT, WNDCLASSEXW, WS_BORDER, WS_CAPTION, WS_CHILD,
-    WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME, WS_EX_TOPMOST, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+    GetWindowLongPtrW, GetWindowTextW, IDCANCEL, IDOK, IsDialogMessageW, MB_ICONINFORMATION,
+    MB_ICONWARNING, MB_OK, MB_TOPMOST, MSG, MessageBoxW, PostQuitMessage, RegisterClassExW,
+    SM_CXSCREEN, SM_CYSCREEN, SW_SHOW, SendMessageW, SetForegroundWindow, SetWindowLongPtrW,
+    ShowWindow, TranslateMessage, WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_SETFONT, WNDCLASSEXW,
+    WS_BORDER, WS_CAPTION, WS_CHILD, WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME, WS_EX_TOPMOST,
+    WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
 };
 
 use crate::config::{MAX_REFRESH_SECS, MIN_REFRESH_SECS};
+
+pub fn show_info_message(title: &str, body: &str, is_warning: bool) {
+    let t = to_wide(title);
+    let b = to_wide(body);
+    let flags = MB_OK | MB_TOPMOST | if is_warning { MB_ICONWARNING } else { MB_ICONINFORMATION };
+    unsafe {
+        MessageBoxW(ptr::null_mut(), b.as_ptr(), t.as_ptr(), flags);
+    }
+}
 
 const ID_EDIT: usize = 101;
 const EM_SETSEL: u32 = 0x00B1;
