@@ -17,8 +17,9 @@ Mini ícono nativo para la bandeja del sistema de Windows (al lado del reloj) qu
   - *Indicador superior verde sutil:* aparece cuando el iPhone está cargando activamente.
 - **Menú contextual (clic derecho)**:
   - Muestra nombre del iPhone, porcentaje y estado.
-  - **Actualizar ahora** (consulta inmediata sin esperar los 5 segundos).
+  - **Actualizar ahora** (consulta inmediata).
   - **Tamaño del ícono** (`100% Máximo`, `90%`, `80%`, `70%`, `60%`) — se guarda automáticamente en Windows.
+  - **Tiempo de refresco** (`2 s`, `5 s`, `10 s`, `15 s`, `30 s`, `60 s` o **Personalizado** de `1` a `60` segundos) — se guarda automáticamente en Windows.
   - **Iniciar con Windows** (activa/desactiva el inicio automático en el registro).
   - **Salir**.
 
